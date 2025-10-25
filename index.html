@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>📁 نظام الأرشيف الإداري الرسمي</title>
+<style>
+body { font-family:"Tahoma"; margin:0; padding:0; background:#f0f4f8; color:#222; text-align:center;}
+header { background:#004a91; color:white; padding:15px; font-size:22px; font-weight:bold;}
+nav { background:#e8eef5; padding:10px; }
+nav button { background:#004a91; color:white; border:none; padding:10px 20px; margin:5px; border-radius:8px; cursor:pointer; font-size:16px; }
+nav button:hover { background:#0066cc; }
+.container { margin:20px auto; width:95%; max-width:950px; background:white; padding:20px; border-radius:12px; box-shadow:0 0 10px rgba(0,0,0,0.1);}
+input, select, textarea { width:100%; padding:8px; margin:6px 0; border:1px solid #ccc; border-radius:6px; font-size:15px;}
+label { text-align:right; display:block; font-weight:bold; margin-top:10px;}
+button.action { background:#0077cc; color:white; border:none; padding:10px 20px; margin:10px 5px; border-radius:8px; font-size:16px; cursor:pointer;}
+button.delete { background:#d33; }
+button.action:hover { opacity:0.9;}
+#resultTable { width:100%; border-collapse:collapse; margin-top:15px;}
+#resultTable th, #resultTable td { border:1px solid #ccc; padding:8px; font-size:14px;}
+#resultTable th { background:#e9f0f8;}
+.hidden { display:none;}
+</style>
+</head>
+<body>
+
+<header>📁 نظام الأرشيف الإداري الرسمي</header>
+
+<div id="loginPage" class="container">
+  <h2>🔑 تسجيل الدخول</h2>
+  <input type="text" id="loginName" placeholder="اسم المستخدم">
+  <input type="password" id="loginPass" placeholder="كلمة المرور">
+  <button class="action" onclick="login()">تسجيل الدخول</button>
+  <h3>أو إنشاء حساب جديد</h3>
+  <input type="text" id="newName" placeholder="اسم المستخدم الجديد">
+  <input type="password" id="newPass" placeholder="كلمة المرور الجديدة">
+  <button class="action" onclick="createAccount()">إنشاء حساب</button>
+</div>
+
+<div id="mainPage" class="container hidden">
+  <nav>
+    <button onclick="showPage('inputPage')">إدخال بيانات</button>
+    <button onclick="showPage('searchPage')">الاستعلام</button>
+    <span id="userInfo" style="float:left;"></span>
+  </nav>
+
+  <div id="inputPage">
+    <h2>🗂️ إدخال البيانات</h2>
+    <form id="dataForm">
+      <label>الرقم التسلسلي (تلقائي)</label><input type="text" id="serial" readonly>
+      <label>الاسم</label><input type="text" id="name" required>
+      <label>نوع الأمر</label><select id="orderType"><option>عام</option><option>صادر</option><option>وارد</option></select>
+      <label>نوع الوثيقة</label><input type="text" id="documentType">
+      <label>رقم الجوال</label><input type="tel" id="phone">
+      <label>الوحدة</label><select id="unit"><option>لواء</option><option>كتيبة</option><option>سرية</option></select>
+      <label>رقم الوحدة</label><input type="text" id="unitNumber">
+      <label>رقم الكود</label><input type="text" id="code">
+      <label>بداية الإجازة</label><input type="date" id="startDate">
+      <label>نهاية الإجازة</label><input type="date" id="endDate">
+      <label>وقت الخروج</label><input type="datetime-local" id="scheduledOut">
+      <label>وقت الخروج الفعلي</label><input type="datetime-local" id="actualOut">
+      <label>وقت العودة</label><input type="datetime-local" id="scheduledBack">
+      <label>وقت العودة الفعلي</label><input type="datetime-local" id="actualBack">
+      <label>الفارق بالأيام</label><input type="text" id="diffDays" readonly>
+      <label>حالة العودة</label><input type="text" id="status" readonly>
+      <label>ملاحظات</label><textarea id="notes"></textarea>
+      <button type="button" class="action" onclick="saveRecord()">✅ حفظ</button>
+      <button type="reset" class="action">🔄 جديد</button>
+      <button type="button" class="action delete" onclick="deleteRecord()">🗑️ حذف السجل</button>
+    </form>
+  </div>
+
+  <div id="searchPage" class="hidden">
+    <h2>🔍 الاستعلام</h2>
+    <input type="text" id="searchInput" placeholder="اكتب الاسم أو رقم الجوال أو الكود للبحث">
+    <button class="action" onclick="searchRecords()">بحث</button>
+    <table id="resultTable">
+      <thead>
+        <tr>
+          <th>#</th><th>الاسم</th><th>نوع الأمر</th><th>الوحدة</th><th>رقم الوحدة</th><th>الكود</th><th>الحالة</th><th>الجوال</th>
+        </tr>
+      </thead>
+      <tbody id="resultsBody"></tbody>
+    </table>
+    <button class="action" onclick="exportCSV()">💾 تصدير Excel</button>
+  </div>
+</div>
+
+<script>
+let db;
+let currentUser = null;
+const request = indexedDB.open("archiveDB", 1);
+
+request.onupgradeneeded = function(e){
+  db = e.target.result;
+  if(!db.objectStoreNames.contains("records")) {
+    db.createObjectStore("records", { keyPath:"id", autoIncrement:true });
+  }
+};
+
+request.onsuccess = function(e){ db = e.target.result; };
+
+function showPage(id){
+  document.getElementById("inputPage").classList.add("hidden");
+  document.getElementById("searchPage").classList.add("hidden");
+  document.getElementById(id).classList.remove("hidden");
+}
+
+function createAccount(){
+  const name = document.getElementById("newName").value.trim();
+  const pass = document.getElementById("newPass").value.trim();
+  if(!name || !pass){ alert("أدخل اسم وكلمة المرور"); return; }
+  let users = JSON.parse(localStorage.getItem("users")||"[]");
+  if(users.find(u=>u.name===name)){ alert("المستخدم موجود مسبقًا"); return; }
+  users.push({name, pass}); localStorage.setItem("users", JSON.stringify(users));
+  alert("تم إنشاء الحساب بنجاح"); 
+}
+
+function login(){
+  const name = document.getElementById("loginName").value.trim();
+  const pass = document.getElementById("loginPass").value.trim();
+  let users = JSON.parse(localStorage.getItem("users")||"[]");
+  const user = users.find(u=>u.name===name && u.pass===pass);
+  if(!user){ alert("بيانات غير صحيحة"); return; }
+  currentUser = user.name;
+  document.getElementById("loginPage").classList.add("hidden");
+  document.getElementById("mainPage").classList.remove("hidden");
+  document.getElementById("userInfo").innerText = "المستخدم: "+currentUser;
+}
+
+// حساب الفارق وحالة العودة
+function calcDiffAndStatus(){
+  const schedBack = document.getElementById("scheduledBack").value;
+  const actualBack = document.getElementById("actualBack").value;
+  const diffInput = document.getElementById("diffDays");
+  const statusInput = document.getElementById("status");
+  if(schedBack && actualBack){
+    const diff = Math.ceil((new Date(actualBack)-new Date(schedBack))/(1000*60*60*24));
+    diffInput.value = diff;
+    statusInput.value = diff<=0? "عاد في الوقت المطلوب" : "تأخر بـ "+diff+" يوم";
+  }
+}
+["scheduledBack","actualBack"].forEach(id=>{
+  document.getElementById(id).addEventListener("change",calcDiffAndStatus);
+});
+
+// حفظ سجل مع دعم 60 ألف اسم
+function saveRecord(){
+  if(!currentUser){ alert("تسجيل الدخول مطلوب"); return; }
+  if(!db){ alert("قاعدة البيانات غير جاهزة بعد"); return; }
+  const data = {
+    user: currentUser,
+    name: document.getElementById("name").value,
+    orderType: document.getElementById("orderType").value,
+    documentType: document.getElementById("documentType").value,
+    phone: document.getElementById("phone").value,
+    unit: document.getElementById("unit").value,
+    unitNumber: document.getElementById("unitNumber").value,
+    code: document.getElementById("code").value,
+    startDate: document.getElementById("startDate").value,
+    endDate: document.getElementById("endDate").value,
+    scheduledOut: document.getElementById("scheduledOut").value,
+    actualOut: document.getElementById("actualOut").value,
+    scheduledBack: document.getElementById("scheduledBack").value,
+    actualBack: document.getElementById("actualBack").value,
+    diffDays: document.getElementById("diffDays").value,
+    status: document.getElementById("status").value,
+    notes: document.getElementById("notes").value
+  };
+  const tx = db.transaction("records","readwrite");
+  const store = tx.objectStore("records");
+  const request = store.add(data);
+  request.onsuccess = function() {
+    alert("✅ تم حفظ السجل بنجاح");
+    document.getElementById("dataForm").reset();
+  };
+  request.onerror = function(){
+    alert("❌ حدث خطأ أثناء الحفظ");
+  };
+}
+
+// حذف آخر سجل
+function deleteRecord(){
+  if(!db){ alert("قاعدة البيانات غير جاهزة"); return; }
+  const tx = db.transaction("records","readwrite");
+  const store = tx.objectStore("records");
+  let lastKey;
+  store.openCursor().onsuccess=function(e){
+    const cursor=e.target.result;
+    if(cursor){ lastKey=cursor.key; cursor.continue(); }
+    else{
+      if(lastKey) { store.delete(lastKey); alert("تم حذف آخر سجل"); }
+      else alert("لا توجد سجلات للحذف");
+    }
+  };
+}
+
+// البحث
+function searchRecords(){
+  if(!currentUser){ alert("تسجيل الدخول مطلوب"); return; }
+  const val = document.getElementById("searchInput").value.trim();
+  const tbody = document.getElementById("resultsBody");
+  tbody.innerHTML="";
+  const tx = db.transaction("records","readonly");
+  const store = tx.objectStore("records");
+  store.openCursor().onsuccess=function(e){
+    const cursor=e.target.result;
+    if(cursor){
+      const r=cursor.value;
+      if(r.user===currentUser && (r.name.includes(val)||r.phone.includes(val)||r.code.includes(val))){
+        const tr=document.createElement("tr");
+        tr.innerHTML=`<td>${cursor.key}</td><td>${r.name}</td><td>${r.orderType}</td><td>${r.unit}</td><td>${r.unitNumber}</td><td>${r.code}</td><td>${r.status}</td><td>${r.phone}</td>`;
+        tbody.appendChild(tr);
+      }
+      cursor.continue();
+    }
+  };
+}
+
+// تصدير CSV
+function exportCSV(){
+  if(!currentUser){ alert("تسجيل الدخول مطلوب"); return; }
+  const tx=db.transaction("records","readonly");
+  const store=tx.objectStore("records");
+  let rows=[["الرقم","الاسم","نوع الأمر","الوحدة","رقم الوحدة","الكود","الحالة","الجوال"]];
+  store.openCursor().onsuccess=function(e){
+    const cursor=e.target.result;
+    if(cursor){
+      const r=cursor.value;
+      if(r.user===currentUser) rows.push([cursor.key,r.name,r.orderType,r.unit,r.unitNumber,r.code,r.status,r.phone]);
+      cursor.continue();
+    }else{
+      const csvContent="data:text/csv;charset=utf-8,"+rows.map(e=>e.join(",")).join("\n");
+      const link=document.createElement("a");
+      link.setAttribute("href",encodeURI(csvContent));
+      link.setAttribute("download","archive_backup.csv");
+      link.click();
+    }
+  };
+}
+</script>
+
+</body>
+</html>
